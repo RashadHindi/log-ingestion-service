@@ -10,5 +10,19 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  db-test:
+    image: postgres:16
+    profiles:
+      - test
+    environment:
+      POSTGRES_DB: logs_test
+      POSTGRES_USER: logs
+      POSTGRES_PASSWORD: logs
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres_test_data:/var/lib/postgresql/data
+
 volumes:
   postgres_data:
+  postgres_test_data:

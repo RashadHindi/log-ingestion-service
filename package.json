@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "migrate": "node-pg-migrate -j ts",
-    "test": "node --import tsx --test \"test/**/*.test.ts\""
+    "test": "node --import tsx --test \"test/**/*.test.ts\"", 
+    "test:integration": "DATABASE_URL=postgresql://logs:logs@localhost:5434/logs_test node --import tsx --test \"test/**/*.integration.ts\""
   },
   "keywords": [],
   "author": "",
