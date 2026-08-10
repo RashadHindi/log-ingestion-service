@@ -8,7 +8,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "migrate": "node-pg-migrate -j ts"
+    "migrate": "node-pg-migrate -j ts",
+    "test": "node --import tsx --test \"test/**/*.test.ts\""
   },
   "keywords": [],
   "author": "",
