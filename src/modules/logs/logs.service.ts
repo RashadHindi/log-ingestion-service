@@ -1,6 +1,19 @@
-import { insertLogs } from "./logs.repository.js";
-import { validateLogBatch } from "./logs.schemas.js";
-import type { RejectedLog } from "./logs.types.js";
+import {
+  findLogs,
+  insertLogs,
+} from "./logs.repository.js";
+import {
+  parseLogQuery,
+  validateLogBatch,
+} from "./logs.schemas.js";
+import type {
+  RejectedLog,
+  StoredLog,
+} from "./logs.types.js";
+import { encodeCursor } from "./cursor.js";
+
+
+// Ingest logs
 
 export type IngestLogsResult =
   | {
@@ -45,4 +58,51 @@ export async function ingestLogs(
     accepted: validation.logs.length,
     rejected: validation.rejected,
   };
+}
+
+// Query logs
+
+export type QueryLogsResult =
+  | {
+      type: "invalid_query";
+      error: string;
+    }
+  | {
+      type: "success";
+      logs: StoredLog[];
+      nextCursor: string | null;
+   };
+
+export async function queryLogs(
+  value: unknown,
+): Promise<QueryLogsResult> {
+  const validation = parseLogQuery(value);
+
+  if (!validation.valid) {
+    return {
+      type: "invalid_query",
+      error: validation.error,
+    };
+  }
+
+  const result = await findLogs(validation.query);
+
+let nextCursor: string | null = null;
+
+if (result.hasMore && result.logs.length > 0) {
+  const lastLog = result.logs[result.logs.length - 1];
+
+  if (lastLog !== undefined) {
+    nextCursor = encodeCursor({
+      timestamp: lastLog.timestamp,
+      id: lastLog.id,
+    });
+  }
+}
+
+ return {
+  type: "success",
+  logs: result.logs,
+  nextCursor,
+ };
 }

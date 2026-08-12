@@ -72,3 +72,20 @@ test("POST /logs returns 400 for malformed JSON", async () => {
 
   await app.close();
 });
+
+test("GET /logs returns 400 for an invalid cursor", async () => {
+  const app = buildApp();
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/logs?cursor=not-a-valid-cursor",
+  });
+
+  assert.equal(response.statusCode, 400);
+
+  assert.deepEqual(response.json(), {
+    error: "cursor is invalid",
+  });
+
+  await app.close();
+});

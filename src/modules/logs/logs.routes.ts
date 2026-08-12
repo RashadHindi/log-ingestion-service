@@ -1,5 +1,8 @@
 import type { FastifyInstance } from "fastify";
-import { ingestLogs } from "./logs.service.js";
+import {
+  ingestLogs,
+  queryLogs,
+} from "./logs.service.js";
 
 export async function logsRoutes(app: FastifyInstance) {
   app.post("/logs", async (request, reply) => {
@@ -23,4 +26,19 @@ export async function logsRoutes(app: FastifyInstance) {
       rejected: result.rejected,
     });
   });
+
+  app.get("/logs", async (request, reply) => {
+  const result = await queryLogs(request.query);
+
+  if (result.type === "invalid_query") {
+    return reply.code(400).send({
+      error: result.error,
+    });
+  }
+
+  return reply.code(200).send({
+    logs: result.logs,
+    next_cursor: result.nextCursor,
+  });
+});
 }

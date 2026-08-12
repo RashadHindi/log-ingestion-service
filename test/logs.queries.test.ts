@@ -1,0 +1,121 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { buildLogsSelectQuery } from "../src/modules/logs/logs.queries.js";
+
+test("builds a log query with the default limit and no filters", () => {
+  const result = buildLogsSelectQuery({
+    attributes: {},
+    limit: 100,
+  });
+
+  assert.deepEqual(result.values, [100]);
+
+  assert.doesNotMatch(result.text, /\bWHERE\b/);
+  assert.match(result.text, /ORDER BY timestamp DESC, id DESC/);
+  assert.match(result.text, /LIMIT \$1/);
+});
+
+test("builds a parameterized query with combined filters", () => {
+  const result = buildLogsSelectQuery({
+    service: "payments",
+    level: "error",
+    since: "2026-08-10T10:00:00Z",
+    until: "2026-08-10T11:00:00Z",
+    attributes: {
+      user_id: "42",
+    },
+    q: "declined",
+    limit: 50,
+  });
+
+  assert.deepEqual(result.values, [
+    "payments",
+    "error",
+    "2026-08-10T10:00:00Z",
+    "2026-08-10T11:00:00Z",
+    "user_id",
+    "42",
+    "%declined%",
+    50,
+  ]);
+
+  assert.match(result.text, /service = \$1/);
+  assert.match(result.text, /level = \$2/);
+  assert.match(result.text, /timestamp >= \$3::timestamptz/);
+  assert.match(result.text, /timestamp < \$4::timestamptz/);
+  assert.match(result.text, /attributes ->> \$5 = \$6/);
+  assert.match(result.text, /message ILIKE \$7/);
+  assert.match(result.text, /LIMIT \$8/);
+});
+
+test("keeps user values out of the SQL text", () => {
+  const maliciousService = "payments' OR 1=1 --";
+
+  const result = buildLogsSelectQuery({
+    service: maliciousService,
+    attributes: {},
+    limit: 100,
+  });
+
+  assert.match(result.text, /service = \$1/);
+
+  assert.equal(
+    result.text.includes(maliciousService),
+    false,
+  );
+
+  assert.deepEqual(result.values, [
+    maliciousService,
+    100,
+  ]);
+});
+
+
+test("builds a query that continues after a cursor", () => {
+  const result = buildLogsSelectQuery({
+    attributes: {},
+    limit: 50,
+    cursor: {
+      timestamp: "2026-08-10T10:00:00.000Z",
+      id: "37",
+    },
+  });
+
+  assert.deepEqual(result.values, [
+    "2026-08-10T10:00:00.000Z",
+    "37",
+    50,
+  ]);
+
+  assert.match(
+    result.text,
+    /timestamp < \$1::timestamptz/,
+  );
+
+  assert.match(
+    result.text,
+    /timestamp = \$1::timestamptz AND id < \$2::bigint/,
+  );
+
+  assert.match(result.text, /LIMIT \$3/);
+});
+
+
+test("escapes LIKE wildcard characters in message searches", () => {
+  const result = buildLogsSelectQuery({
+    attributes: {},
+    q: "100%_done",
+    limit: 100,
+  });
+
+  assert.deepEqual(result.values, [
+    "%100\\%\\_done%",
+    100,
+  ]);
+
+  assert.match(
+    result.text,
+    /message ILIKE \$1 ESCAPE/,
+  );
+});

@@ -1,5 +1,27 @@
 import { pool } from "../../db/pool.js";
-import type { LogEntry } from "./logs.types.js";
+import { buildLogsSelectQuery } from "./logs.queries.js";
+
+import type {
+  LogAttributeValue,
+  LogEntry,
+  LogLevel,
+  LogQuery,
+  StoredLog,
+} from "./logs.types.js";
+
+interface DatabaseLogRow {
+  id: string;
+  timestamp: Date;
+  level: LogLevel;
+  service: string;
+  message: string;
+  attributes: Record<string, LogAttributeValue>;
+}
+
+export interface FindLogsResult {
+  logs: StoredLog[];
+  hasMore: boolean;
+}
 
 export async function insertLogs(logs: LogEntry[]): Promise<void> {
   if (logs.length === 0) {
@@ -37,4 +59,34 @@ export async function insertLogs(logs: LogEntry[]): Promise<void> {
   `;
 
   await pool.query(query, values);
+}
+
+export async function findLogs(
+  query: LogQuery,
+): Promise<FindLogsResult> {
+  const builtQuery = buildLogsSelectQuery({
+    ...query,
+    limit: query.limit + 1,
+  });
+
+  const result = await pool.query<DatabaseLogRow>(
+    builtQuery.text,
+    builtQuery.values,
+  );
+
+  const logs = result.rows.map((row) => ({
+    id: row.id,
+    timestamp: row.timestamp.toISOString(),
+    level: row.level,
+    service: row.service,
+    message: row.message,
+    attributes: row.attributes,
+  }));
+
+  const hasMore = logs.length > query.limit;
+
+  return {
+    logs: logs.slice(0, query.limit),
+    hasMore,
+  };
 }
