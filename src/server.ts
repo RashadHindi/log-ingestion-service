@@ -1,7 +1,13 @@
 import { buildApp } from "./app.js";
 import { config } from "./config/config.js";
+import { startRetentionWorker } from "./modules/retention/retention.worker.js";
 
 const app = buildApp();
+const retentionTimer = startRetentionWorker(app.log);
+
+app.addHook("onClose", async () => {
+  clearInterval(retentionTimer);
+});
 
 try {
   await app.listen({

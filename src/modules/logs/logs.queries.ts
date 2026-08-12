@@ -1,4 +1,4 @@
-import type { LogQuery } from "./logs.types.js";
+import type { LogQuery,   AggregateQuery,} from "./logs.types.js";
 
 export interface BuiltQuery {
   text: string;
@@ -98,6 +98,96 @@ export function buildLogsSelectQuery(
     ${whereClause}
     ORDER BY timestamp DESC, id DESC
     LIMIT ${limitParameter}
+  `;
+
+  return {
+    text,
+    values,
+  };
+}
+
+// aggregate query builder
+
+const bucketIntervals = {
+  "1m": "1 minute",
+  "5m": "5 minutes",
+  "1h": "1 hour",
+  "1d": "1 day",
+} as const;
+
+export function buildAggregateQuery(
+  query: AggregateQuery,
+): BuiltQuery {
+  const conditions: string[] = [];
+  const values: unknown[] = [];
+
+  const sinceParameter = addParameter(values, query.since);
+  conditions.push(
+    `timestamp >= ${sinceParameter}::timestamptz`,
+  );
+
+  const untilParameter = addParameter(values, query.until);
+  conditions.push(
+    `timestamp < ${untilParameter}::timestamptz`,
+  );
+
+  if (query.service !== undefined) {
+    const parameter = addParameter(values, query.service);
+    conditions.push(`service = ${parameter}`);
+  }
+
+  if (query.level !== undefined) {
+    const parameter = addParameter(values, query.level);
+    conditions.push(`level = ${parameter}`);
+  }
+
+  for (const [key, value] of Object.entries(query.attributes)) {
+    const keyParameter = addParameter(values, key);
+    const valueParameter = addParameter(values, value);
+
+    conditions.push(
+      `attributes ->> ${keyParameter} = ${valueParameter}`,
+    );
+  }
+
+  if (query.q !== undefined) {
+    const pattern = escapeLikePattern(query.q);
+    const parameter = addParameter(values, `%${pattern}%`);
+
+    conditions.push(
+      `message ILIKE ${parameter} ESCAPE '\\'`,
+    );
+  }
+
+  const intervalParameter = addParameter(
+    values,
+    bucketIntervals[query.bucket],
+  );
+
+  let groupExpression = "NULL::text";
+  let groupByClause = "";
+
+  if (query.groupBy === "service") {
+    groupExpression = "service";
+    groupByClause = ", service";
+  } else if (query.groupBy === "level") {
+    groupExpression = "level";
+    groupByClause = ", level";
+  }
+
+  const text = `
+    SELECT
+      date_bin(
+        ${intervalParameter}::interval,
+        timestamp,
+        '1970-01-01T00:00:00Z'::timestamptz
+      ) AS bucket_start,
+      ${groupExpression} AS group_value,
+      COUNT(*) AS count
+    FROM logs
+    WHERE ${conditions.join(" AND ")}
+    GROUP BY bucket_start${groupByClause}
+    ORDER BY bucket_start ASC, group_value ASC
   `;
 
   return {

@@ -1,5 +1,6 @@
 import { pool } from "../../db/pool.js";
 import { buildLogsSelectQuery } from "./logs.queries.js";
+import { buildAggregateQuery } from "./logs.queries.js";
 
 import type {
   LogAttributeValue,
@@ -7,6 +8,8 @@ import type {
   LogLevel,
   LogQuery,
   StoredLog,
+  AggregateBucketResult,
+  AggregateQuery,
 } from "./logs.types.js";
 
 interface DatabaseLogRow {
@@ -89,4 +92,29 @@ export async function findLogs(
     logs: logs.slice(0, query.limit),
     hasMore,
   };
+}
+
+// Aggregate logs based on the provided query
+
+interface DatabaseAggregateRow {
+  bucket_start: Date;
+  group_value: string | null;
+  count: string;
+}
+
+export async function aggregateLogs(
+  query: AggregateQuery,
+): Promise<AggregateBucketResult[]> {
+  const builtQuery = buildAggregateQuery(query);
+
+  const result = await pool.query<DatabaseAggregateRow>(
+    builtQuery.text,
+    builtQuery.values,
+  );
+
+  return result.rows.map((row) => ({
+    start: row.bucket_start.toISOString(),
+    group: row.group_value,
+    count: Number(row.count),
+  }));
 }

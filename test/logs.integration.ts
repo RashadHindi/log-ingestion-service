@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { buildApp } from "../src/app.js";
 import { pool } from "../src/db/pool.js";
+import { runRetentionCleanup } from "../src/modules/retention/retention.service.js";
 
 test("POST /logs stores only valid logs", async () => {
   const app = buildApp();
@@ -277,4 +278,138 @@ test("GET /logs paginates correctly when timestamps are equal", async () => {
 
 after(async () => {
   await pool.end();
+});
+
+//tests for log aggregation
+
+test("GET /logs/aggregate returns grouped time buckets", async () => {
+  const app = buildApp();
+
+  await pool.query("DELETE FROM logs");
+
+  const ingestResponse = await app.inject({
+    method: "POST",
+    url: "/logs",
+    payload: {
+      logs: [
+        {
+          timestamp: "2026-08-10T10:00:10Z",
+          level: "error",
+          service: "checkout",
+          message: "Failure 1",
+        },
+        {
+          timestamp: "2026-08-10T10:00:40Z",
+          level: "error",
+          service: "checkout",
+          message: "Failure 2",
+        },
+        {
+          timestamp: "2026-08-10T10:00:50Z",
+          level: "error",
+          service: "auth",
+          message: "Failure 3",
+        },
+        {
+          timestamp: "2026-08-10T10:01:20Z",
+          level: "error",
+          service: "checkout",
+          message: "Failure 4",
+        },
+      ],
+    },
+  });
+
+  assert.equal(ingestResponse.statusCode, 200);
+
+  const response = await app.inject({
+    method: "GET",
+    url:
+      "/logs/aggregate" +
+      "?since=2026-08-10T10%3A00%3A00Z" +
+      "&until=2026-08-10T10%3A02%3A00Z" +
+      "&bucket=1m" +
+      "&group_by=service",
+  });
+
+  assert.equal(response.statusCode, 200);
+
+  assert.deepEqual(response.json(), {
+    buckets: [
+      {
+        start: "2026-08-10T10:00:00.000Z",
+        group: "auth",
+        count: 1,
+      },
+      {
+        start: "2026-08-10T10:00:00.000Z",
+        group: "checkout",
+        count: 2,
+      },
+      {
+        start: "2026-08-10T10:01:00.000Z",
+        group: "checkout",
+        count: 1,
+      },
+    ],
+  });
+
+  await app.close();
+});
+
+// tests for retention cleanup
+
+test("retention deletes expired logs and keeps recent logs", async () => {
+  const app = buildApp();
+
+  await pool.query("DELETE FROM logs");
+
+  const oldTimestamp = new Date(
+    Date.now() - 40 * 24 * 60 * 60 * 1000,
+  ).toISOString();
+
+  const recentTimestamp = new Date().toISOString();
+
+  const response = await app.inject({
+    method: "POST",
+    url: "/logs",
+    payload: {
+      logs: [
+        {
+          timestamp: oldTimestamp,
+          level: "info",
+          service: "payments",
+          message: "Old log",
+        },
+        {
+          timestamp: recentTimestamp,
+          level: "info",
+          service: "payments",
+          message: "Recent log",
+        },
+      ],
+    },
+  });
+
+  assert.equal(response.statusCode, 200);
+
+  const deletedCount = await runRetentionCleanup();
+
+  assert.equal(deletedCount, 1);
+
+  const databaseResult = await pool.query(
+    `
+      SELECT message
+      FROM logs
+      ORDER BY id
+    `,
+  );
+
+  assert.deepEqual(databaseResult.rows, [
+    {
+      message: "Recent log",
+    },
+  ]);
+
+  await app.close();
 });

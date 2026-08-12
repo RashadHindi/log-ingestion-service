@@ -1,12 +1,15 @@
 import {
   findLogs,
   insertLogs,
+  aggregateLogs,
 } from "./logs.repository.js";
 import {
   parseLogQuery,
   validateLogBatch,
+  parseAggregateQuery,
 } from "./logs.schemas.js";
 import type {
+  AggregateBucketResult,
   RejectedLog,
   StoredLog,
 } from "./logs.types.js";
@@ -105,4 +108,35 @@ if (result.hasMore && result.logs.length > 0) {
   logs: result.logs,
   nextCursor,
  };
+}
+
+// Aggregate logs
+export type AggregateLogsResult =
+  | {
+      type: "invalid_query";
+      error: string;
+    }
+  | {
+      type: "success";
+      buckets: AggregateBucketResult[];
+    };
+
+export async function queryLogAggregation(
+  value: unknown,
+): Promise<AggregateLogsResult> {
+  const validation = parseAggregateQuery(value);
+
+  if (!validation.valid) {
+    return {
+      type: "invalid_query",
+      error: validation.error,
+    };
+  }
+
+  const buckets = await aggregateLogs(validation.query);
+
+  return {
+    type: "success",
+    buckets,
+  };
 }

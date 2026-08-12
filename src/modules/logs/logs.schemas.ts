@@ -4,6 +4,9 @@ import type {
   LogLevel,
   LogQuery,
   RejectedLog,
+  AggregateBucket,
+  AggregateGroupBy,
+  AggregateQuery,
 } from "./logs.types.js";
 import { decodeCursor } from "./cursor.js";
 
@@ -348,5 +351,186 @@ export function parseLogQuery(
   return {
     valid: true,
     query,
+  };
+}
+
+
+export type AggregateQueryValidationResult =
+  | {
+      valid: true;
+      query: AggregateQuery;
+    }
+  | {
+      valid: false;
+      error: string;
+    };
+
+export function parseAggregateQuery(
+  value: unknown,
+): AggregateQueryValidationResult {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value)
+  ) {
+    return {
+      valid: false,
+      error: "query parameters must be an object",
+    };
+  }
+
+  const params = value as Record<string, unknown>;
+
+  const attributes: Record<string, string> = {};
+
+  let service: string | undefined;
+  let level: LogLevel | undefined;
+  let since: string | undefined;
+  let until: string | undefined;
+  let q: string | undefined;
+  let bucket: AggregateBucket | undefined;
+  let groupBy: AggregateGroupBy | undefined;
+
+  for (const [key, value] of Object.entries(params)) {
+    if (typeof value !== "string") {
+      return {
+        valid: false,
+        error: `query parameter "${key}" must be a string`,
+      };
+    }
+
+    if (key === "service") {
+      if (value.length === 0) {
+        return {
+          valid: false,
+          error: "service must be a non-empty string",
+        };
+      }
+
+      service = value;
+      continue;
+    }
+
+    if (key === "level") {
+      if (!validLevels.includes(value as LogLevel)) {
+        return {
+          valid: false,
+          error: "level must be debug, info, warn, or error",
+        };
+      }
+
+      level = value as LogLevel;
+      continue;
+    }
+
+    if (key === "since" || key === "until") {
+      if (
+        !isoTimestampPattern.test(value) ||
+        Number.isNaN(Date.parse(value))
+      ) {
+        return {
+          valid: false,
+          error: `${key} must be a valid ISO 8601 timestamp`,
+        };
+      }
+
+      if (key === "since") {
+        since = value;
+      } else {
+        until = value;
+      }
+
+      continue;
+    }
+
+    if (key === "q") {
+      q = value;
+      continue;
+    }
+
+    if (key === "bucket") {
+      if (!["1m", "5m", "1h", "1d"].includes(value)) {
+        return {
+          valid: false,
+          error: "bucket must be 1m, 5m, 1h, or 1d",
+        };
+      }
+
+      bucket = value as AggregateBucket;
+      continue;
+    }
+
+    if (key === "group_by") {
+      if (value !== "service" && value !== "level") {
+        return {
+          valid: false,
+          error: "group_by must be service or level",
+        };
+      }
+
+      groupBy = value;
+      continue;
+    }
+
+    if (key.startsWith("attr.")) {
+      const attributeKey = key.slice(5);
+
+      if (attributeKey.length === 0) {
+        return {
+          valid: false,
+          error: "attribute key must not be empty",
+        };
+      }
+
+      attributes[attributeKey] = value;
+      continue;
+    }
+
+    return {
+      valid: false,
+      error: `unknown query parameter "${key}"`,
+    };
+  }
+
+  if (since === undefined) {
+    return {
+      valid: false,
+      error: "since is required",
+    };
+  }
+
+  if (until === undefined) {
+    return {
+      valid: false,
+      error: "until is required",
+    };
+  }
+
+  if (bucket === undefined) {
+    return {
+      valid: false,
+      error: "bucket is required",
+    };
+  }
+
+  if (Date.parse(until) < Date.parse(since)) {
+    return {
+      valid: false,
+      error: "until must not be earlier than since",
+    };
+  }
+
+  return {
+    valid: true,
+    query: {
+      service,
+      level,
+      since,
+      until,
+      attributes,
+      q,
+      bucket,
+      groupBy,
+    },
   };
 }
