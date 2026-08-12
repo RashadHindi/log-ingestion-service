@@ -9,6 +9,41 @@ services:
       - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U logs -d logs"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    cpus: 1.0
+    mem_limit: 1g
+
+  migrate:
+    build: .
+    image: log-ingestion-service
+    command: ["npm", "run", "migrate", "--", "up"]
+    environment:
+      DATABASE_URL: postgresql://logs:logs@db:5432/logs
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    build: .
+    image: log-ingestion-service
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgresql://logs:logs@db:5432/logs
+      RETENTION_DAYS: 30
+      RETENTION_BATCH_SIZE: 5000
+      RETENTION_INTERVAL_MS: 60000
+    ports:
+      - "8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    cpus: 0.5
+    mem_limit: 256m
 
   db-test:
     image: postgres:16
