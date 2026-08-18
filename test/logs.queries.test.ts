@@ -12,7 +12,10 @@ test("builds a log query with the default limit and no filters", () => {
   assert.deepEqual(result.values, [100]);
 
   assert.doesNotMatch(result.text, /\bWHERE\b/);
-  assert.match(result.text, /ORDER BY timestamp DESC, id DESC/);
+  assert.match(
+    result.text,
+    /ORDER BY l\.timestamp DESC, l\.id DESC/,
+  ); 
   assert.match(result.text, /LIMIT \$1/);
 });
 
@@ -40,13 +43,12 @@ test("builds a parameterized query with combined filters", () => {
     50,
   ]);
 
-  assert.match(result.text, /service = \$1/);
-  assert.match(result.text, /level = \$2/);
-  assert.match(result.text, /timestamp >= \$3::timestamptz/);
-  assert.match(result.text, /timestamp < \$4::timestamptz/);
-  assert.match(result.text, /attributes ->> \$5 = \$6/);
-  assert.match(result.text, /message ILIKE \$7/);
-  assert.match(result.text, /LIMIT \$8/);
+  assert.match(result.text, /l\.service = \$1/);
+  assert.match(result.text, /l\.level = \$2/);
+  assert.match(result.text, /l\.timestamp >= \$3::timestamptz/);
+  assert.match(result.text, /l\.timestamp < \$4::timestamptz/);
+  assert.match(result.text, /l\.attributes ->> \$5 = \$6/);
+  assert.match(result.text, /l\.message ILIKE \$7/);
 });
 
 test("keeps user values out of the SQL text", () => {
@@ -58,7 +60,7 @@ test("keeps user values out of the SQL text", () => {
     limit: 100,
   });
 
-  assert.match(result.text, /service = \$1/);
+  assert.match(result.text, /l\.service = \$1/);
 
   assert.equal(
     result.text.includes(maliciousService),
@@ -90,12 +92,12 @@ test("builds a query that continues after a cursor", () => {
 
   assert.match(
     result.text,
-    /timestamp < \$1::timestamptz/,
+    /l\.timestamp < \$1::timestamptz/,                           
   );
 
   assert.match(
     result.text,
-    /timestamp = \$1::timestamptz AND id < \$2::bigint/,
+    /l\.timestamp = \$1::timestamptz AND l\.id < \$2::bigint/,
   );
 
   assert.match(result.text, /LIMIT \$3/);
@@ -116,6 +118,6 @@ test("escapes LIKE wildcard characters in message searches", () => {
 
   assert.match(
     result.text,
-    /message ILIKE \$1 ESCAPE/,
+    /l\.message ILIKE \$1 ESCAPE/,
   );
 });

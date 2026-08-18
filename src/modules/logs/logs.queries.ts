@@ -1,4 +1,7 @@
-import type { LogQuery,   AggregateQuery,} from "./logs.types.js";
+import type {
+  AggregateQuery,
+  LogQuery,
+} from "./logs.types.js";
 
 export interface BuiltQuery {
   text: string;
@@ -25,22 +28,22 @@ export function buildLogsSelectQuery(
 
   if (query.service !== undefined) {
     const parameter = addParameter(values, query.service);
-    conditions.push(`service = ${parameter}`);
+    conditions.push(`l.service = ${parameter}`);
   }
 
   if (query.level !== undefined) {
     const parameter = addParameter(values, query.level);
-    conditions.push(`level = ${parameter}`);
+    conditions.push(`l.level = ${parameter}`);
   }
 
   if (query.since !== undefined) {
     const parameter = addParameter(values, query.since);
-    conditions.push(`timestamp >= ${parameter}::timestamptz`);
+    conditions.push(`l.timestamp >= ${parameter}::timestamptz`);
   }
 
   if (query.until !== undefined) {
     const parameter = addParameter(values, query.until);
-    conditions.push(`timestamp < ${parameter}::timestamptz`);
+    conditions.push(`l.timestamp < ${parameter}::timestamptz`);
   }
 
   for (const [key, value] of Object.entries(query.attributes)) {
@@ -48,7 +51,7 @@ export function buildLogsSelectQuery(
     const valueParameter = addParameter(values, value);
 
     conditions.push(
-      `attributes ->> ${keyParameter} = ${valueParameter}`,
+      `l.attributes ->> ${keyParameter} = ${valueParameter}`,
     );
   }
 
@@ -57,7 +60,7 @@ export function buildLogsSelectQuery(
     const parameter = addParameter(values, `%${pattern}%`);
 
     conditions.push(
-      `message ILIKE ${parameter} ESCAPE '\\'`,
+      `l.message ILIKE ${parameter} ESCAPE '\\'`,
     );
   }
 
@@ -74,8 +77,8 @@ export function buildLogsSelectQuery(
     );
 
     conditions.push(
-      `(timestamp < ${timestampParameter}::timestamptz OR ` +
-      `(timestamp = ${timestampParameter}::timestamptz AND id < ${idParameter}::bigint))`,
+      `(l.timestamp < ${timestampParameter}::timestamptz OR ` +
+      `(l.timestamp = ${timestampParameter}::timestamptz AND l.id < ${idParameter}::bigint))`,
     );
   }
 
@@ -87,17 +90,17 @@ export function buildLogsSelectQuery(
   const limitParameter = addParameter(values, query.limit);
 
   const text = `
-    SELECT
-      id::text AS id,
-      timestamp,
-      level,
-      service,
-      message,
-      attributes
-    FROM logs
-    ${whereClause}
-    ORDER BY timestamp DESC, id DESC
-    LIMIT ${limitParameter}
+  SELECT
+    l.id::text AS id,
+    l.timestamp,
+    l.level,
+    l.service,
+    l.message,
+    l.attributes
+  FROM logs AS l
+  ${whereClause}
+  ORDER BY l.timestamp DESC, l.id DESC
+  LIMIT ${limitParameter}
   `;
 
   return {
