@@ -198,3 +198,198 @@ export function buildAggregateQuery(
     values,
   };
 }
+
+export function canUseRollupAggregate(
+  query: AggregateQuery,
+): boolean {
+  if (query.q !== undefined) {
+    return false;
+  }
+
+  if (Object.keys(query.attributes).length > 0) {
+    return false;
+  }
+
+  const since = new Date(query.since);
+  const until = new Date(query.until);
+
+  const middleStart = new Date(since);
+
+  if (
+    middleStart.getUTCSeconds() !== 0 ||
+    middleStart.getUTCMilliseconds() !== 0
+  ) {
+    middleStart.setUTCMinutes(
+      middleStart.getUTCMinutes() + 1,
+      0,
+      0,
+    );
+  }
+
+  const middleEnd = new Date(until);
+  middleEnd.setUTCSeconds(0, 0);
+
+  return middleStart < middleEnd;
+}
+
+export function buildRollupAggregateQuery(
+  query: AggregateQuery,
+): BuiltQuery {
+  const values: unknown[] = [];
+
+  const since = new Date(query.since);
+  const until = new Date(query.until);
+
+  const middleStart = new Date(since);
+
+  if (
+    middleStart.getUTCSeconds() !== 0 ||
+    middleStart.getUTCMilliseconds() !== 0
+  ) {
+    middleStart.setUTCMinutes(
+      middleStart.getUTCMinutes() + 1,
+      0,
+      0,
+    );
+  }
+
+  const middleEnd = new Date(until);
+  middleEnd.setUTCSeconds(0, 0);
+
+  const sinceParameter = addParameter(
+    values,
+    query.since,
+  );
+
+  const untilParameter = addParameter(
+    values,
+    query.until,
+  );
+
+  const middleStartParameter = addParameter(
+    values,
+    middleStart.toISOString(),
+  );
+
+  const middleEndParameter = addParameter(
+    values,
+    middleEnd.toISOString(),
+  );
+
+  const intervalParameter = addParameter(
+    values,
+    bucketIntervals[query.bucket],
+  );
+
+  const filters: string[] = [];
+
+  if (query.service !== undefined) {
+    const parameter = addParameter(
+      values,
+      query.service,
+    );
+
+    filters.push(`service = ${parameter}`);
+  }
+
+  if (query.level !== undefined) {
+    const parameter = addParameter(
+      values,
+      query.level,
+    );
+
+    filters.push(`level = ${parameter}`);
+  }
+
+  const filterClause =
+    filters.length > 0
+      ? `AND ${filters.join(" AND ")}`
+      : "";
+
+  let groupValue = "NULL::text";
+  let groupBy = "";
+
+  if (query.groupBy === "service") {
+    groupValue = "service";
+    groupBy = ", service";
+  } else if (query.groupBy === "level") {
+    groupValue = "level";
+    groupBy = ", level";
+  }
+
+  const text = `
+    WITH contributions AS (
+
+      -- First partial minute
+      SELECT
+        timestamp AS event_time,
+        service,
+        level,
+        1::bigint AS log_count
+      FROM logs
+      WHERE timestamp >= ${sinceParameter}::timestamptz
+        AND timestamp < ${middleStartParameter}::timestamptz
+        ${filterClause}
+
+      UNION ALL
+
+      -- Complete minutes already processed
+      SELECT
+        bucket_start AS event_time,
+        service,
+        level,
+        log_count
+      FROM log_minute_rollups
+      WHERE bucket_start >= ${middleStartParameter}::timestamptz
+        AND bucket_start < ${middleEndParameter}::timestamptz
+        ${filterClause}
+
+      UNION ALL
+
+      -- Complete minutes still waiting for the worker
+      SELECT
+        bucket_start AS event_time,
+        service,
+        level,
+        log_count
+      FROM log_rollup_queue
+      WHERE bucket_start >= ${middleStartParameter}::timestamptz
+        AND bucket_start < ${middleEndParameter}::timestamptz
+        ${filterClause}
+
+      UNION ALL
+
+      -- Last partial minute
+      SELECT
+        timestamp AS event_time,
+        service,
+        level,
+        1::bigint AS log_count
+      FROM logs
+      WHERE timestamp >= ${middleEndParameter}::timestamptz
+        AND timestamp < ${untilParameter}::timestamptz
+        ${filterClause}
+    )
+
+    SELECT
+      date_bin(
+        ${intervalParameter}::interval,
+        event_time,
+        TIMESTAMPTZ '1970-01-01 00:00:00+00'
+      ) AS bucket_start,
+      ${groupValue} AS group_value,
+      SUM(log_count)::bigint AS count
+    FROM contributions
+    GROUP BY
+      1
+      ${groupBy}
+    ORDER BY
+      bucket_start ASC,
+      group_value ASC;
+  `;
+
+  return {
+    text,
+    values,
+  };
+}

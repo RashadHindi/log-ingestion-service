@@ -2,6 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { buildLogsSelectQuery } from "../src/modules/logs/logs.queries.js";
+import {
+  buildAggregateQuery,
+  canUseRollupAggregate,
+} from "../src/modules/logs/logs.queries.js";
 
 test("builds a log query with the default limit and no filters", () => {
   const result = buildLogsSelectQuery({
@@ -120,4 +124,63 @@ test("escapes LIKE wildcard characters in message searches", () => {
     result.text,
     /l\.message ILIKE \$1 ESCAPE/,
   );
+});
+
+test("uses rollups when the range contains a complete minute", () => {
+  const result = canUseRollupAggregate({
+    since: "2026-08-19T06:29:30Z",
+    until: "2026-08-19T06:31:20Z",
+    bucket: "1m",
+    service: undefined,
+    level: undefined,
+    q: undefined,
+    attributes: {},
+    groupBy: undefined,
+  });
+
+  assert.equal(result, true);
+});
+
+test("does not use rollups when there is no complete minute", () => {
+  const result = canUseRollupAggregate({
+    since: "2026-08-19T06:29:30Z",
+    until: "2026-08-19T06:29:50Z",
+    bucket: "1m",
+    service: undefined,
+    level: undefined,
+    q: undefined,
+    attributes: {},
+    groupBy: undefined,
+  });
+
+  assert.equal(result, false);
+});
+
+test("does not use rollups for message or attribute filters", () => {
+  const messageResult = canUseRollupAggregate({
+    since: "2026-08-19T06:29:00Z",
+    until: "2026-08-19T06:40:00Z",
+    bucket: "1m",
+    service: undefined,
+    level: undefined,
+    q: "timeout",
+    attributes: {},
+    groupBy: undefined,
+  });
+
+  const attributeResult = canUseRollupAggregate({
+    since: "2026-08-19T06:29:00Z",
+    until: "2026-08-19T06:40:00Z",
+    bucket: "1m",
+    service: undefined,
+    level: undefined,
+    q: undefined,
+    attributes: {
+      region: "eu",
+    },
+    groupBy: undefined,
+  });
+
+  assert.equal(messageResult, false);
+  assert.equal(attributeResult, false);
 });

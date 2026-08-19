@@ -1,14 +1,24 @@
-import test, { after } from "node:test";
+import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { buildApp } from "../src/app.js";
 import { pool } from "../src/db/pool.js";
 import { runRetentionCleanup } from "../src/modules/retention/retention.service.js";
+import { processRollupQueueBatch, } from "../src/modules/rollup/rollup.repository.js";
+import { canUseRollupAggregate } from "../src/modules/logs/logs.queries.js";
+
+beforeEach(async () => {
+  await pool.query(`
+    TRUNCATE TABLE
+      log_rollup_queue,
+      log_minute_rollups,
+      logs
+    RESTART IDENTITY
+  `);
+});
 
 test("POST /logs stores only valid logs", async () => {
   const app = buildApp();
-
-  await pool.query("DELETE FROM logs");
 
   const response = await app.inject({
     method: "POST",
@@ -68,8 +78,6 @@ test("POST /logs stores only valid logs", async () => {
 
 test("GET /logs paginates without duplicates or missing logs", async () => {
   const app = buildApp();
-
-  await pool.query("DELETE FROM logs");
 
   const ingestResponse = await app.inject({
     method: "POST",
@@ -140,8 +148,6 @@ test("GET /logs paginates without duplicates or missing logs", async () => {
 test("GET /logs applies combined filters", async () => {
   const app = buildApp();
 
-  await pool.query("DELETE FROM logs");
-
   const response = await app.inject({
     method: "POST",
     url: "/logs",
@@ -209,8 +215,6 @@ test("GET /logs applies combined filters", async () => {
 
 test("GET /logs paginates correctly when timestamps are equal", async () => {
   const app = buildApp();
-
-  await pool.query("DELETE FROM logs");
 
   const timestamp = "2026-08-10T10:00:00Z";
 
@@ -284,8 +288,6 @@ after(async () => {
 
 test("GET /logs/aggregate returns grouped time buckets", async () => {
   const app = buildApp();
-
-  await pool.query("DELETE FROM logs");
 
   const ingestResponse = await app.inject({
     method: "POST",
@@ -362,7 +364,13 @@ test("GET /logs/aggregate returns grouped time buckets", async () => {
 test("retention deletes expired logs and keeps recent logs", async () => {
   const app = buildApp();
 
-  await pool.query("DELETE FROM logs");
+  await pool.query(`
+    TRUNCATE TABLE
+      log_rollup_queue,
+      log_minute_rollups,
+      logs
+    RESTART IDENTITY
+  `);
 
   const oldTimestamp = new Date(
     Date.now() - 40 * 24 * 60 * 60 * 1000,
@@ -393,6 +401,8 @@ test("retention deletes expired logs and keeps recent logs", async () => {
 
   assert.equal(response.statusCode, 200);
 
+  await processRollupQueueBatch(100);
+
   const deletedCount = await runRetentionCleanup();
 
   assert.equal(deletedCount, 1);
@@ -412,4 +422,65 @@ test("retention deletes expired logs and keeps recent logs", async () => {
   ]);
 
   await app.close();
+});
+
+// tests for canUseRollupAggregate
+
+test("uses rollups when the range contains a complete minute", () => {
+  const result = canUseRollupAggregate({
+    since: "2026-08-19T06:29:30Z",
+    until: "2026-08-19T06:31:20Z",
+    bucket: "1m",
+    service: undefined,
+    level: undefined,
+    q: undefined,
+    attributes: {},
+    groupBy: undefined,
+  });
+
+  assert.equal(result, true);
+});
+
+test("does not use rollups when there is no complete minute", () => {
+  const result = canUseRollupAggregate({
+    since: "2026-08-19T06:29:30Z",
+    until: "2026-08-19T06:29:50Z",
+    bucket: "1m",
+    service: undefined,
+    level: undefined,
+    q: undefined,
+    attributes: {},
+    groupBy: undefined,
+  });
+
+  assert.equal(result, false);
+});
+
+test("does not use rollups for message or attribute filters", () => {
+  const messageResult = canUseRollupAggregate({
+    since: "2026-08-19T06:29:00Z",
+    until: "2026-08-19T06:40:00Z",
+    bucket: "1m",
+    service: undefined,
+    level: undefined,
+    q: "timeout",
+    attributes: {},
+    groupBy: undefined,
+  });
+
+  const attributeResult = canUseRollupAggregate({
+    since: "2026-08-19T06:29:00Z",
+    until: "2026-08-19T06:40:00Z",
+    bucket: "1m",
+    service: undefined,
+    level: undefined,
+    q: undefined,
+    attributes: {
+      region: "eu",
+    },
+    groupBy: undefined,
+  });
+
+  assert.equal(messageResult, false);
+  assert.equal(attributeResult, false);
 });
