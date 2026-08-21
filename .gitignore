@@ -2,3 +2,4 @@ node_modules/
 dist/
 .env
 benchmark-report*.json
+.DS_Store
