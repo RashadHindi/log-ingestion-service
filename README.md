@@ -575,20 +575,15 @@ npx --yes github:Ahmad-Abbas-Foothill/logs-benchmark-cli \
 ### Test Environment
 
 ```text
-Docker engine:       Docker Desktop
-Docker CPUs:         10
-Docker memory:       ~8 GiB
-Machine speed:       ~1.02x reference
-
-
-Application limit:   0.5 CPU / 256 MiB
-PostgreSQL limit:    1 CPU / 1 GiB
-Load generator:      6 CPUs / 1 GiB
-
-
-Seeded dataset:      1,000,000 logs
-Ingestion batch:     100 logs/request
-Aggregate query rate: 4 requests/second
+Docker Desktop
+Docker engine:                 10 CPUs, 8 GiB
+machine speed:                 approximately 1.01x reference
+application resource limit:    0.5 CPU / 256 MiB
+PostgreSQL resource limit:     1 CPU / 1 GiB
+load generator:                6 CPUs / 1 GiB
+seeded dataset:                1,000,000 logs
+ingestion batch size:          100 logs/request
+aggregation query rate:        4 requests/second
 ```
 
 ### Official Local Benchmark Result
@@ -599,29 +594,46 @@ Total score:       97.5 / 100
 
 Correctness:       15.0 / 15
 Performance:       47.5 / 50
-Queries:           ~15.0 / 15
+Queries:           15.0 / 15
 Reliability:       20.0 / 20
 ```
 
 Scenario results:
 
 | Scenario | Throughput | POST p95 | Aggregate p95 |
-| --- | --- | --- | --- |
-| Load | 14,999 logs/s | 2.94 ms | 2 ms |
-| Stress | 20,847 logs/s | 15.36 ms | ~1.15 ms |
-| Spike | 15,375 logs/s | 2.89 ms | 12 ms |
-| Breakpoint | 23,901 logs/s | ~1.36 s | ~1.15 s |
+| --- | ---: | ---: | ---: |
+| Load | 14,999 logs/s | 2.65 ms | 2 ms |
+| Stress | 20,999 logs/s | 2.55 ms | 1 ms |
+| Spike | 15,374 logs/s | 2.76 ms | 10.05 ms |
+| Breakpoint | 24,374 logs/s | 2.66 ms | 1 ms |
 
-All four scenarios completed with:
+All four scenarios completed successfully.
 
-- 0% HTTP error rate
-- 0 rejected benchmark logs
-- all accepted records eventually visible
-- 15/15 correctness checks
+- HTTP error rate was 0% in every scenario
+- eventual consistency passed in 4/4 scenarios
+- accepted and visible record counts matched in every scenario
+- there were 0 dropped iterations
 
-The load scenario sustained essentially the full required 15,000 logs/second while the primary aggregation query remained far below the 1-second p95 target.
+The benchmark reported neither generator limitation nor service limitation.
 
-The breakpoint scenario intentionally increases traffic beyond the baseline target until the system approaches its capacity.
+The load scenario sustained essentially the required 15,000 logs/second.
+
+The stress scenario sustained approximately 21,000 logs/second.
+
+The breakpoint scenario completed at approximately 24,374 logs/second.
+
+The benchmark awarded its sustained-throughput bonus.
+
+### Observed Resource Usage
+
+Resource usage was sampled with `docker stats` during the same successful official local benchmark.
+
+| Container | Highest Sampled CPU | Highest Sampled Memory | Configured Limit |
+| --- | ---: | ---: | ---: |
+| Application | ~23.2% | ~55.2 MiB | 0.5 CPU / 256 MiB |
+| PostgreSQL | ~55.4% | ~428.7 MiB | 1 CPU / 1 GiB |
+
+These values are the highest observations captured during periodic sampling across the load, stress, spike, and breakpoint scenarios, rather than guaranteed instantaneous absolute peaks. Both containers remained within their configured resource limits in the sampled observations, with memory usage remaining well below the configured limits.
 
 ---
 
