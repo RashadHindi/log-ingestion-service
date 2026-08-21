@@ -1,5 +1,7 @@
 # Log Ingestion and Query Service
 
+[![CI](https://github.com/RashadHindi/log-ingestion-service/actions/workflows/ci.yml/badge.svg)](https://github.com/RashadHindi/log-ingestion-service/actions/workflows/ci.yml)
+
 A high-throughput log ingestion, query, aggregation, and retention service built with TypeScript, Fastify, PostgreSQL, and Docker.
 
 The service accepts structured log batches, validates entries independently, stores accepted logs durably in PostgreSQL, supports filtering and cursor-based pagination, provides time-bucketed aggregation, and automatically removes expired data.
@@ -738,6 +740,23 @@ npm run test:integration
 ```
 
 The integration database is separate from the normal development database so tests may safely insert, truncate, and delete data.
+
+## Continuous Integration
+
+GitHub Actions runs automatically on every push and pull request.
+
+The CI pipeline runs in a clean Ubuntu environment and verifies:
+
+- dependency installation with `npm ci`
+- TypeScript type checking
+- unit tests
+- production build
+- PostgreSQL migrations
+- integration tests against PostgreSQL
+
+The workflow starts a temporary PostgreSQL 16 service, applies the project migrations to a fresh test database, and then runs the integration test suite.
+
+Running CI on a clean environment helps verify that the project does not depend on local machine state and helps detect broken changes automatically.
 
 ---
 
